@@ -3,7 +3,7 @@
 Portfolio project on ONS (Brazilian grid operator) open data:
 **Module 1** hourly load forecasting per subsystem (TFT, N-BEATS, N-HiTS vs. SeasonalNaive / LightGBM, plus the ONS programmed load as an external benchmark);
 **Module 2** hourly multivariate anomaly detection & diagnosis (PCA T²/SPE vs. MSCVAE).
-Full design, experimental setup and roadmap: `docs/PLAN.md` (pt-BR; §10–11 = current notebook-based, simplified layout). MVP subsystem is SE/CO.
+Full design, experimental setup and roadmap: `docs/PLAN.md` (§10–11 = current notebook-based, simplified layout). MVP subsystem is SE/CO.
 
 ## Stack & environment
 - Python 3.12, managed with `uv` (`uv sync` installs core + `dev` + `dl` groups; run everything via `uv run`).

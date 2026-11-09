@@ -15,7 +15,7 @@ the Brazilian grid operator:
    matrices with an extreme-value (SPOT) threshold and root-cause analysis. Both are evaluated against
    known events: the blackouts of 15/08/2023 and 21/03/2018 and every load interruption ≥ 1 GW.
 
-Design document (pt-BR): [`docs/PLAN.md`](docs/PLAN.md). Conventions: [`CLAUDE.md`](CLAUDE.md).
+Design document: [`docs/PLAN.md`](docs/PLAN.md). Conventions: [`CLAUDE.md`](CLAUDE.md).
 
 ---
 
@@ -187,7 +187,7 @@ src/ons_energy/
   viz/        figure functions used by the notebooks
   tracking.py MLflow helpers
   utils.py    paths, logger, seeding, config base class
-docs/PLAN.md  design document (pt-BR)
+docs/PLAN.md  design document
 ```
 
 Data © ONS, Portal de Dados Abertos; weather © Open-Meteo (CC BY 4.0).
