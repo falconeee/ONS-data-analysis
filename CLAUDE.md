@@ -36,6 +36,7 @@ Full design, experimental setup and roadmap: `docs/PLAN.md` (§10–11 = current
 - DST (pre-2019): the spring-forward hour is missing from ONS files → impute with `is_imputed=True`; the fall-back hour is merged.
 - Methodology breaks in load: 2021-03 (non-dispatched generation) and 2023-04-29 (MMGD). Model them with regime dummies; never silently mix regimes.
 - ONS data is revised daily: raw downloads are tracked in `data/raw/_manifest.parquet` (ETag, sha256, timestamp); log the extraction date to MLflow.
+- Plant-level `generation_plant_hourly` (~700 MB) is opt-in (`ons ingest -s ons -d generation_plant_hourly`) and only builds `generation_hourly`; without the raw files `ons build` reuses that table. Don't add other raw data that no build step reads.
 - Load API (`apicarga.ons.org.br/prd`) is semi-hourly in UTC (value at the END of the half-hour), ≤ 3 months per call, verified from 2018 and programmed from ~2021-03. It returns invalid JSON for missing values (`"key": ,`) — repaired in `api_carga.py`. API "carga global" is ~0.9% above curva-carga (definition); `ONS_adj` is the causal level-adjusted benchmark.
 - Plant types include `BOMBEAMENTO` (pumping, mapped to `pumping`); balance `thermal` includes nuclear (split out using plant data).
 - Events: `resources/events.csv` (curated) + interruptions ≥ 1000 MW from `interrupcao_carga`, one event per disturbance; interruptions within 3 h of a curated blackout are dropped as duplicates.
@@ -52,6 +53,6 @@ Full design, experimental setup and roadmap: `docs/PLAN.md` (§10–11 = current
 - Seeds fixed via `ons_energy.utils.set_seed` (python, numpy, torch, MPS, lightning); pass the same seed to LightGBM configs.
 
 ## Code style
-- English identifiers, docstrings and commit messages; keep ONS domain terms (EAR, ENA, MMGD, SIN, SE/CO) as-is. User-facing chat can be in Portuguese.
+- English identifiers, docstrings and commit messages; keep ONS domain terms (EAR, ENA, MMGD, SIN, SE/CO) as-is. User-facing chat is in Portuguese (pt-BR).
 - Type hints on public functions; match the surrounding style and comment density.
 - No test suite (removed on purpose to keep the repo small). Check changes by importing the modules, running notebook 01 and dry-running the config cells of notebooks 02–04 (don't train models unless asked).

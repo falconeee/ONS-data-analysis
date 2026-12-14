@@ -55,9 +55,11 @@ CATALOG = Catalog(
             ckan_id="balanco-energia-subsistema", file_regex=r"BALANCO_ENERGIA_SUBSISTEMA_(?P<year>\d{4})",
             granularity="hourly", time_col="din_instante", period="yearly",
         ),
-        "generation_plant_hourly": DatasetSpec(  # yearly files up to 2021, monthly from 2022
+        # Yearly files up to 2021, monthly from 2022; ~700 MB used only to build generation_hourly.
+        # Opt-in (`ons ingest -d generation_plant_hourly`); the raw files can be deleted after `ons build`.
+        "generation_plant_hourly": DatasetSpec(
             ckan_id="geracao-usina-2", file_regex=r"GERACAO_USINA-2_(?P<year>\d{4})(?:_(?P<month>\d{2}))?",
-            granularity="hourly", time_col="din_instante", period="yearly_then_monthly",
+            granularity="hourly", time_col="din_instante", period="yearly_then_monthly", default=False,
         ),
         "ear_daily": DatasetSpec(
             ckan_id="ear-diario-por-subsistema", file_regex=r"EAR_DIARIO_SUBSISTEMA_(?P<year>\d{4})",
@@ -67,17 +69,9 @@ CATALOG = Catalog(
             ckan_id="ena-diario-por-subsistema", file_regex=r"ENA_DIARIO_SUBSISTEMA_(?P<year>\d{4})",
             granularity="daily", period="yearly",
         ),
-        "interchange_hourly": DatasetSpec(  # net interchange is already in balance_hourly
-            ckan_id="intercambio-nacional", file_regex=r"INTERCAMBIO_NACIONAL_(?P<year>\d{4})",
-            granularity="hourly", period="yearly", default=False,
-        ),
         "load_interruptions": DatasetSpec(
             ckan_id="interrupcao_carga", file_regex="INTERRUPCAO_CARGA",
             granularity="event", time_col="din_interrupcaocarga", period="single",
-        ),
-        "load_daily": DatasetSpec(  # consistency checks only
-            ckan_id="carga-energia", file_regex=r"CARGA_ENERGIA_(?P<year>\d{4})",
-            granularity="daily", period="yearly", default=False,
         ),
     },
     # Load API (semi-hourly, UTC, by load area: SECO, S, NE, N, SIN and states). Max 3 months per call.

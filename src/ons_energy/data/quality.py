@@ -1,4 +1,4 @@
-"""Data-quality checks behind ``notebooks/03_data_quality.ipynb``."""
+"""Data-quality checks behind ``notebooks/01_data_eda.ipynb``."""
 
 import numpy as np
 import pandas as pd

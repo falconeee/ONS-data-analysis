@@ -56,43 +56,28 @@ The API is limited to 3 months per call. The exact start date still needs confir
 - Snapshot: each build of `processed/` records the extraction date, which also goes to MLflow as a parameter.
 
 ## 2. Directory structure
+
+Current layout (the original plan had `configs/`, `tests/`, `reports/` and more notebooks; they were
+removed in §10–11):
+
 ```
 ONS-data-analysis/
 ├── pyproject.toml / uv.lock / .python-version (3.12)
-├── README.md / README.pt-BR.md / CLAUDE.md
-├── configs/
-│   ├── data/catalog.yaml                 # ONS + Open-Meteo datasets
-│   ├── forecast/{base,seasonal_naive,lgbm,nbeats,nhits,tft}.yaml
-│   └── anomaly/{base,pca_static,pca_resid,dpca,rpca,mscvae_hourly,mscvae_daily,lstm_ae}.yaml
-├── resources/                            # versioned in git (small, curated)
-│   ├── events.csv                        # national team matches, blackouts, COVID, strikes…
-│   └── subsystem_states.yaml             # state→subsystem, capitals/coords for weather
-├── data/{raw,interim,processed}/         # outside git
-├── src/ons_energy/
-│   ├── cli.py                            # typer: ingest | build | backtest | fit-mspc | report
-│   ├── config.py                         # pydantic models for the YAML files
-│   ├── data/{ckan.py,download.py,api_carga.py,clean.py,schemas.py,catalog.py}
-│   ├── calendar/{holidays.py,events.py,segments.py}
-│   ├── weather/openmeteo.py
-│   ├── features/{forecast.py,mspc.py}
-│   ├── forecast/{models.py,backtest.py,metrics.py,evaluate.py,interpret.py,stats_tests.py}
-│   ├── anomaly/
-│   │   ├── base.py                       # Detector interface: fit / score / contributions
-│   │   ├── pca.py, limits.py, dpca.py, rpca.py, deseason.py, contributions.py
-│   │   ├── mscvae.py                     # the author's MSCVAE.py moved here (only the logger import changes)
-│   │   ├── mscvae_adapter.py             # MSCVAE → Detector interface (padding, calibration, RCA)
-│   │   ├── evaluate.py, lstm_ae.py
-│   ├── tracking.py                       # MLflow helpers
-│   ├── viz/                              # standardized figures for the README
-│   └── utils/{seed.py,io.py,logging.py}
-├── notebooks/                            # EDA/reports only; they import ons_energy
-│   ├── 01_eda_load.ipynb  02_eda_generation_ear.ipynb  03_data_quality.ipynb
-│   ├── 10_forecast_report.ipynb  20_mspc_report.ipynb
-├── tests/{fixtures/,test_ingest.py,test_clean.py,test_calendar.py,test_features_leakage.py,
-│          test_metrics.py,test_pca_stats.py,test_limits.py,test_contributions.py,
-│          test_spot.py,test_mscvae_adapter.py}
-├── reports/figures/                      # versioned (README figures)
-└── mlruns/                               # outside git
+├── README.md / CLAUDE.md / docs/PLAN.md
+├── resources/                 # versioned: events.csv, subsystem_states.yaml
+├── data/{raw,interim,processed}/   # outside git
+├── notebooks/                 # 01_data_eda · 02_forecast_baselines · 03_forecast_deep · 04_anomaly_detection
+└── src/ons_energy/
+    ├── cli.py                 # typer: ingest | build
+    ├── utils.py               # paths, logger, set_seed, StrictModel
+    ├── tracking.py            # MLflow helpers
+    ├── data/                  # catalog, ckan, download, api_carga, clean, schemas, build, quality
+    ├── calendar/              # holidays, events, segments
+    ├── weather/openmeteo.py
+    ├── features/              # forecast, mspc
+    ├── forecast/              # config, models, backtest, intervals, metrics, evaluate, interpret
+    ├── anomaly/               # base, pca, mscvae, mscvae_adapter, experiment
+    └── viz/                   # style, forecast_plots, mspc_plots
 ```
 
 ## 3. Stack (with the choices justified)
@@ -237,57 +222,11 @@ What it is: signature matrices `M = XXᵀ/w` at several scales, a CNN encoder wi
 | **6. Full MSPC + MSCVAE** | DPCA and RPCA. Hourly model for blackouts. **Hourly and daily MSCVAE through the adapter**, compared with PCA, DPCA and RPCA in the same table (false alarm, detection delay, events detected) and on RCA vs RBC. Optional LSTM-AE. `20_mspc_report` report. |
 | **7. Portfolio** | README in EN and PT with figures in `reports/figures`, summary of results and how to reproduce. |
 
-## 8. CLAUDE.md (created in Phase 0 with this content)
-```markdown
-# ONS Energy — project conventions
+## 8. CLAUDE.md
 
-## Stack & environment
-- Python 3.12, managed with `uv` (`uv sync --all-groups`; run everything via `uv run`).
-- Package: `src/ons_energy` (src layout). CLI: `uv run ons <command>` (typer).
-- Hardware: Apple M4 / MPS. Set `PYTORCH_ENABLE_MPS_FALLBACK=1`; accelerator from config (`mps|cpu`).
-- Forecasting: Nixtla (neuralforecast, mlforecast, statsforecast, utilsforecast). ETL: polars; pandas only at library boundaries.
-- Tracking: MLflow (sqlite, `mlruns/`, gitignored).
-
-## Layout rules
-- Logic lives in `src/`; notebooks only for EDA/reports and must import from `ons_energy` (no business logic in notebooks).
-- Every experiment = CLI command + YAML in `configs/` validated by pydantic. No hard-coded paths/params.
-- `data/` is never committed. Small curated tables live in `resources/` (versioned). README figures go in `reports/figures/`.
-
-## Data conventions
-- Never assume ONS column names: resolve via CKAN `package_show` and the dataset JSON dictionary; validate against the expected-schema dicts in `data/schemas.py`. Schema drift must fail loudly.
-- Canonical columns: `subsystem` ∈ {SE, S, NE, N, SIN} (normalize from stripped `id_subsistema`, never from `nom_subsistema`), `ts_local` (America/Sao_Paulo wall clock), `ts_utc`, values as float64 in MW-med.
-- Old files store numbers as decimal strings and missing as ""; coerce strictly. Structural zeros (source non-existent) ≠ missing: fill 0 + flag.
-- DST (pre-2019): missing spring-forward hour is imputed with `is_imputed=True`.
-- Methodology breaks in load: 2021-03 (non-dispatched gen) and 2023-04-29 (MMGD). Model them with regime dummies; never silently mix.
-- ONS data is revised: raw downloads are tracked in `data/raw/_manifest.parquet` (ETag, sha256, timestamp); log the extraction date to MLflow.
-
-## Modeling rules
-- No leakage: features at forecast origin use only data available at origin (day-ahead: origin D-1 12:00, data ≤ D-1 11:00). Covered by `tests/test_features_leakage.py`.
-- Temporal splits only (train ≤ 2022, val 2023-05..12, test 2024+); rolling-origin backtests via `cross_validation`. No random CV.
-- Observed weather as future covariate = "perfect-forecast" scenario; always label it. "Honest" scenario uses archived forecasts.
-- MSPC: scaling/PCA/limits fitted on the reference period only. T²/SPE/limits/contributions are our own implementation and must be unit-tested.
-- All anomaly detectors implement the `Detector` interface in `anomaly/base.py` and are evaluated by the same `anomaly/evaluate.py` (same events, same preprocessing variants).
-- `anomaly/mscvae.py` is the author's MSCVAE algorithm: do NOT refactor or "fix" it without asking. Project-specific behavior (warm-up with real history, out-of-sample SPOT calibration, `df_sistema` mapping, NaN handling) lives in `anomaly/mscvae_adapter.py`.
-- Seeds fixed via `ons_energy.utils.seed.set_seed` (numpy, torch, lightning, lightgbm).
-
-## Code style
-- English identifiers, docstrings and commit messages; keep ONS domain terms (EAR, ENA, MMGD, SIN) as-is.
-- Type hints on public functions; match surrounding style. No linters/CI configured yet.
-- Tests: `uv run pytest`; network tests marked `@pytest.mark.network` and skipped by default (`-m "not network"`); use small fixtures in `tests/fixtures/`.
-```
-
-## Verification
-- **Phase 0:** `uv sync`, `uv run pytest`, `uv run ons --help` and `uv run python -c "from ons_energy.anomaly.mscvae import MSCVAE"`.
-- **Phase 1:**
-  - `uv run ons ingest --datasets curva-carga --years 2000 2017 2023 2026` downloads the files and builds the manifest;
-  - `uv run ons build` passes schema validation;
-  - checks: 4 subsystems, 8760/8784 hours per year (23 on DST start days, with imputation), balance load equal to curva-carga, sum of plants close to the balance per source.
-- **Statistics tests:** on synthetic Gaussian data, the T² and SPE alarm rate stays close to α; a fault injected into one variable shows up with the maximum contribution on that variable; Box's limit matches a Monte Carlo simulation.
-- **MSCVAE:**
-  - `test_spot.py`: on exponential/GPD samples with a known analytical quantile, the SPOT threshold stays close to it.
-  - `test_mscvae_adapter.py`: smoke test with 2 to 3 epochs on synthetic data, CPU and a fixed seed. Checks the shape and timestamp alignment (score[i] matches ts[i]), that the warm-up with real history gives the same score as scoring the whole series, and that a fault injected into variable j puts j at the top of the RCA (top-3 tolerance).
-- **Forecasting:** the backtest reproduces SeasonalNaive's MASE at ~1 by construction, the leakage test passes and the empirical coverage is reported.
-- **MSPC:** visible alarms in 2021 (SE/CO) and on 2023-08-15 (NE, hourly model), with the PCA (RBC) and MSCVAE (RCA) contribution figures side by side.
+Created in Phase 0 and kept up to date since: the project conventions live in
+[`CLAUDE.md`](../CLAUDE.md), not here. The original verification plan (pytest fixtures for ingestion,
+leakage, limits, SPOT and the MSCVAE adapter) was dropped with the test suite (§11).
 
 ---
 
@@ -361,3 +300,15 @@ Goal: less code and fewer concepts, keeping the same evaluation protocol.
   notebook 01 and validating the configurations of notebooks 02–04.
 - **Kept:** weather (Open-Meteo, `perfect`/`honest` scenarios) and global experiments on 4
   subsystems, as options in the notebooks.
+
+## 12. Disk footprint and status (2026-12-14)
+
+- **Plant-level data is opt-in.** `geracao-usina-2` (~700 MB raw, ~85% of `data/raw`) only feeds
+  `generation_hourly` (nuclear split and reconciliation checks). It is no longer in the default
+  `ons ingest` (`uv run ons ingest -s ons -d generation_plant_hourly`), and `ons build` reuses the
+  existing `generation_hourly` table when the raw plant files are not on disk.
+- **Unused catalog entries removed:** `interchange_hourly` (net interchange is already in the
+  balance) and `load_daily` (never built nor validated).
+- **README.pt-BR.md removed:** documentation is English-only.
+- **Status:** notebooks 01–02 run (results in the README); 03 (deep models) and 04 (PCA vs MSCVAE)
+  are pending.

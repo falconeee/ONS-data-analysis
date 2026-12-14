@@ -92,7 +92,14 @@ def build_load_hourly() -> pl.DataFrame:
 
 
 def build_generation_hourly() -> pl.DataFrame:
-    """Plant-level generation aggregated per (subsystem, hour, source), file by file."""
+    """Plant-level generation aggregated per (subsystem, hour, source), file by file.
+
+    The raw plant files are only read here. Without them on disk, the existing table is reused as is.
+    """
+    out = PROCESSED_DIR / "generation_hourly.parquet"
+    if out.exists() and not any((RAW_DIR / "generation_plant_hourly").glob("*.parquet")):
+        log.info("processed/generation_hourly: no raw plant files, reusing the existing table")
+        return pl.read_parquet(out)
     frames = []
     for path in raw_files("generation_plant_hourly"):
         cols = list(RAW["generation_plant_hourly"])

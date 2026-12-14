@@ -1,11 +1,9 @@
 # ONS Energy — load forecasting & multivariate anomaly detection on Brazil's grid
 
-*Português: [README.pt-BR.md](README.pt-BR.md)*
-
 End-to-end portfolio project on the open data of **ONS** (Operador Nacional do Sistema Elétrico),
 the Brazilian grid operator:
 
-1. **Load forecasting.** Day-ahead hourly load per subsystem (SE/CO, S, NE, N). Models: Temporal Fusion
+1. **Load forecasting.** Day-ahead hourly load per subsystem (MVP: SE/CO). Models: Temporal Fusion
    Transformer, N-BEATS (generic and interpretable) and N-HiTS. Baselines: seasonal naive, LightGBM and
    **the ONS's own programmed load**. Errors are broken down for *special days*: holidays, bridges,
    Carnival, Brazil's World Cup matches and blackouts.
@@ -17,27 +15,107 @@ the Brazilian grid operator:
 
 Design document: [`docs/PLAN.md`](docs/PLAN.md). Conventions: [`CLAUDE.md`](CLAUDE.md).
 
+**Status (Dec/2026).** Data pipeline, EDA and the forecasting baselines are done and committed with
+their outputs (notebooks 01–02). The deep models (03) and the anomaly detectors (04) are implemented
+and wired into the same evaluation, but not run yet: see [Next steps](#next-steps).
+
+---
+
+## Results so far
+
+### Forecasting baselines — SE/CO, day-ahead (notebook 02)
+
+Rolling-origin backtest, one forecast per day issued at D-1 12:00 for the 24 hours of D.
+Test period **2024-01-01 → 2026-10-13 (1,017 days)**, training from 2015.
+
+| Model | MAPE (%) | RMSE (MW) | MASE | 90% coverage | 90% width (MW) |
+|---|---:|---:|---:|---:|---:|
+| **ONS_adj** (programmed load, causal level adjustment) | **2.46** | **1,435** | **0.59** | 0.87 | 3,884 |
+| ONS programmed load (raw API) | 2.72 | 1,596 | 0.64 | 0.87 | 3,902 |
+| LightGBM (no weather) | 3.23 | 2,002 | 0.78 | 0.87 | 5,847 |
+| SeasonalNaive (m = 168) | 5.36 | 3,166 | 1.27 | 0.86 | 9,842 |
+
+- **The ONS benchmark is hard to beat.** Without weather, LightGBM is 0.5 pp of MAPE behind the
+  ONS programmed load (Diebold-Mariano p < 0.001). Every model beats the seasonal naive (p < 1e-20).
+- **The level adjustment matters.** The raw programmed load sits +1.5% above `curva-carga` in the
+  test period, partly by definition (the API load runs ~0.9% above it). Rescaling it causally
+  (`ONS_adj`) cuts its MAPE from 2.72% to 2.46% (DM p = 0.001).
+- **Conformal intervals are slightly narrow.** Causal rolling conformal intervals cover 86–87% at the
+  nominal 90% level for every model.
+
+MAPE (%) by day type, with the number of days in each segment:
+
+| Day type | n days | SeasonalNaive | LightGBM | ONS | ONS_adj |
+|---|---:|---:|---:|---:|---:|
+| normal | 948 | 5.10 | 3.09 | 2.64 | 2.41 |
+| national holiday | 29 | 11.13 | 5.64 | 4.23 | 3.02 |
+| year end | 13 | 8.16 | 5.76 | 3.52 | 3.82 |
+| Carnival | 9 | 7.34 | 5.45 | 2.42 | 3.24 |
+| bridge | 8 | 8.24 | 5.01 | 3.99 | 2.97 |
+| World Cup match | 6 | 7.22 | 3.75 | 4.44 | 3.56 |
+| state holiday | 3 | 3.81 | 1.85 | 2.11 | 1.74 |
+| atypical event | 1 | 3.68 | 4.16 | 4.75 | 2.22 |
+
+- **Special days are where LightGBM loses most.** Its error nearly doubles on holidays, bridges and
+  Carnival, while the ONS forecast degrades much less. The rare segments have few days, so their
+  bootstrap CIs (in the notebook) are wide.
+- **SHAP.** The last observed hour (`lag1`) dominates. The national-holiday flag is ~10× more
+  important on special days than on normal days (mean |SHAP| 121 vs 12 MW), but the holiday
+  errors above show it still misses most of the drop in load.
+
+### Data findings (notebook 01)
+
+- **The energy transition in numbers.** SIN generation mix, hydro / wind / solar: 89% / 0.3% / 0% in
+  2010 → 58% / 16.5% / 13% in 2025.
+- **Holiday effects on SE/CO load** (vs. the same weekday one week earlier): Christmas −19%, Good
+  Friday −18%, Labour Day and All Souls' −12%, Carnival −9%.
+- **Data quality.**
+  - The balance's *thermal* includes nuclear: MAE 0.04 MW against thermal + nuclear plants vs
+    1,805 MW against thermal plants alone, so nuclear is split out.
+  - Balance load and `curva-carga` agree within 0.06 MW on average.
+  - Load API alignment: correlation 0.99 at lag 0, so the UTC half-hour → local hour mapping is right.
+  - Imputed rows: 0.04% per subsystem (DST spring-forward hours and three missing days).
+
+## Next steps
+
+1. **Run notebook 03 (deep models).** N-HiTS, N-BEATSx and interpretable N-BEATS on CPU, TFT on MPS
+   (~1.5 h). Then the final comparison of all models on the same windows, TFT variable selection /
+   attention and the N-BEATS decomposition.
+2. **Run notebook 04 (anomaly detection).** PCA and MSCVAE (~1 h): false-alarm rate, detection rate
+   and delay per event, comparison at a matched 5% FAR, diagnosis on the 2023 and 2018 blackouts.
+3. **Close the gap on special days.** Run the weather ablation (`RUN_WEATHER_ABLATION`, `perfect` vs
+   `honest` scenarios) and test whether more holiday history or holiday-specific features help
+   LightGBM and the deep models.
+4. **Recalibrate the intervals.** Coverage sits 3–4 pp below nominal; try a longer conformal window or
+   per-day-type calibration.
+5. **Scale to the four subsystems** with the global models (`RUN_GLOBAL` in notebook 03).
+6. **Update this README** with the results of steps 1–2 and a few key figures.
+
 ---
 
 ## Quick start
 
 ```bash
-uv sync                              # Python 3.12; core + dev + dl groups
-uv run ons ingest                    # ONS files via CKAN (ETag/sha256 manifest), load API, Open-Meteo
-uv run ons build                     # canonical Parquet tables in data/processed/ (strict schema checks)
-uv run jupyter lab notebooks/        # then run the notebooks in order
+uv sync                                       # Python 3.12; core + dev + dl groups
+uv run ons ingest                             # ONS files via CKAN (ETag/sha256 manifest), load API, Open-Meteo
+uv run ons ingest -s ons -d generation_plant_hourly   # first build only: plant-level data (~700 MB)
+uv run ons build                              # canonical Parquet tables in data/processed/ (strict schema checks)
+uv run jupyter lab notebooks/                 # then run the notebooks in order
 ```
 
-`ons ingest -s ons|api|weather` downloads one source only. Models and detectors run **in the notebooks**,
-which import every algorithm from `src/ons_energy`. Tables and figures, including the actual vs
-predicted load charts, stay in the notebook outputs:
+`ons ingest -s ons|api|weather` downloads one source only. The plant-level files are only needed to
+build `generation_hourly` (nuclear split and reconciliation checks): they are opt-in, and once the
+table exists `data/raw/generation_plant_hourly/` can be deleted, as `ons build` then reuses the table.
 
-| Notebook | Content | Runtime (M4) |
-|---|---|---|
-| `01_data_eda.ipynb` | load history, generation mix, EAR/ENA, holiday effects, data-quality checks | < 1 min |
-| `02_forecast_baselines.ipynb` | SeasonalNaive, LightGBM, ONS programmed load: backtest, actual vs predicted, day-type errors, DM tests, SHAP; optional weather ablation | ~15 min |
-| `03_forecast_deep.ipynb` | N-HiTS, N-BEATSx, N-BEATS-I (CPU), TFT (MPS): backtests, intervals, interpretability, **final comparison of all models** | ~1.5 h |
-| `04_anomaly_detection.ipynb` | PCA vs MSCVAE (hourly): summary, matched-FAR comparison, control charts around the 2023 and 2018 blackouts, contributions, event tables, alarms per year | ~1 h with MSCVAE |
+Models and detectors run **in the notebooks**, which import every algorithm from `src/ons_energy`.
+Tables and figures, including the actual vs predicted load charts, stay in the notebook outputs:
+
+| Notebook | Content | Runtime (M4) | Status |
+|---|---|---|---|
+| `01_data_eda.ipynb` | load history, generation mix, EAR/ENA, holiday effects, data-quality checks | < 1 min | run |
+| `02_forecast_baselines.ipynb` | SeasonalNaive, LightGBM, ONS programmed load: backtest, actual vs predicted, day-type errors, DM tests, SHAP; optional weather ablation | ~15 min | run |
+| `03_forecast_deep.ipynb` | N-HiTS, N-BEATSx, N-BEATS-I (CPU), TFT (MPS): backtests, intervals, interpretability, **final comparison of all models** | ~1.5 h | pending |
+| `04_anomaly_detection.ipynb` | PCA vs MSCVAE (hourly): summary, matched-FAR comparison, control charts around the 2023 and 2018 blackouts, contributions, event tables, alarms per year | ~1 h with MSCVAE | pending |
 
 LightGBM and torch cannot share a process on macOS, so notebook 02 (LightGBM) and notebooks 03/04
 (torch) use separate kernels. Backtests are cached in `data/interim/forecasts/`, which is how notebook 03
@@ -52,11 +130,13 @@ Hardware assumed: Apple Silicon (M4, 16 GB). See [runtime notes](#runtime-on-app
 |---|---|---|---|
 | `curva-carga` | hourly, subsystem | 2000 | forecasting target |
 | `balanco-energia-subsistema` | hourly, subsystem + SIN | 2000 | load / hydro / thermal / wind / solar / interchange |
-| `geracao-usina-2` | hourly, plant (yearly → monthly files) | 2000 | nuclear split, reconciliation |
+| `geracao-usina-2` (opt-in) | hourly, plant (yearly → monthly files) | 2000 | nuclear split, reconciliation |
 | `ear-diario-por-subsistema`, `ena-diario-por-subsistema` | daily | 2000 | stored energy (% max), inflow (% long-term mean) |
 | `interrupcao_carga` | event | 2007 | labelled disturbances (≥ 1 GW) |
-| Load API `apicarga.ons.org.br` | 30 min, UTC | 2018 / 2021 | verified load (MMGD split), **ONS programmed load** |
+| Load API `apicarga.ons.org.br` | 30 min, UTC | 2018 / 2021 | verified load (MMGD split), **ONS programmed load**; 2024 by state for load shares |
 | Open-Meteo archive / previous-runs | hourly | 2015 / 2022 | weather: reanalysis (*perfect*) and day-before forecast (*honest*) |
+
+On disk: ~120 MB of raw files (~820 MB with the plant-level files) and ~80 MB of processed tables.
 
 Cleaning issues handled:
 - **Decimal strings.** Old files store numbers as strings (`"0E-8"`) and missing values as `""`.
@@ -73,7 +153,7 @@ Cleaning issues handled:
   non-dispatched generation) and on **29/04/2023** (adds distributed solar, MMGD). They are modelled
   with regime dummies.
 - **Load API.** It returns invalid JSON for missing values, which is repaired. Its definition runs
-  ~0.9% above `curva-carga`, which is why a causal level-adjusted benchmark `ONS_adj` exists.
+  above `curva-carga`, which is why a causal level-adjusted benchmark `ONS_adj` exists.
 
 ## Module 1 — day-ahead load forecasting
 
@@ -97,9 +177,6 @@ Cleaning issues handled:
 - **Interpretability.** TFT variable selection and attention, compared between normal and special
   days. The decomposition of the interpretable N-BEATS. SHAP values for LightGBM.
 
-Experiments: `notebooks/02_forecast_baselines.ipynb` and `notebooks/03_forecast_deep.ipynb`, each one a
-`BacktestConfig` defined in a cell.
-
 ## Module 2 — multivariate statistical process monitoring
 
 - **Data.** Hourly load, hydro, thermal (ex-nuclear), wind, solar and net interchange per subsystem,
@@ -122,24 +199,6 @@ Experiments: `notebooks/02_forecast_baselines.ipynb` and `notebooks/03_forecast_
     point.
 
 Slow anomalies such as the 2021 water crisis are shown in the EDA (EAR/ENA, notebook 01).
-
-Experiments: `notebooks/04_anomaly_detection.ipynb` (one `MSPCConfig` per detector).
-
-## Results
-
-The results live in the notebook outputs. Run notebooks 02–04 after `ons build`; notebook 01 is
-committed with its outputs.
-
-- **Forecasting:**
-  - Metric tables (MAPE, sMAPE, RMSE, MASE, pinball, coverage).
-  - Daily actual vs predicted over the whole test period, plus hourly zooms on a normal week,
-    Carnival 2025, national holidays, Christmas and Brazil's 2026 World Cup matches.
-  - MAPE by day type (with CIs) and by hour, Diebold-Mariano tests.
-  - TFT variable selection and attention, N-BEATS decomposition, LightGBM SHAP.
-- **Anomaly detection:**
-  - PCA vs MSCVAE summary (FAR, detection rate, delay) and comparison at a matched 5% FAR.
-  - Control charts around the 15/08/2023 and 21/03/2018 blackouts, contributions (PCA RBC vs MSCVAE
-    RCA), event tables, alarms per year.
 
 ## Engineering notes (what the data taught us)
 
@@ -187,7 +246,8 @@ src/ons_energy/
   viz/        figure functions used by the notebooks
   tracking.py MLflow helpers
   utils.py    paths, logger, seeding, config base class
-docs/PLAN.md  design document
+docs/PLAN.md  design document (§10–11 describe the current layout)
+data/         raw/ · processed/ · interim/forecasts/ (git-ignored, rebuilt by `ons ingest` / `ons build`)
 ```
 
 Data © ONS, Portal de Dados Abertos; weather © Open-Meteo (CC BY 4.0).
